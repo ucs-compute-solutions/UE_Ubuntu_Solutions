@@ -1,0 +1,114 @@
+#cloud-config
+autoinstall:
+  version: 1
+  locale: "en_US.UTF-8"
+  keyboard:
+    layout: "us"
+  timezone: "America/New_York"
+  identity:
+    username: avatar
+    password: '$6$i/REi5fWaSjGrsnV$mhhLzI1W.jkaIukN/NoyR3A.3P0zZWgD/H5/ULsx9OBLCFwTeJWGI.x32yFEebB4vVpeXOkItJ40t62VEvRt9.'
+    hostname: ue130m8-04
+  ssh:
+    install-server: true
+    allow-pw: true
+    authorized-keys:
+      - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICeiOxK1JvRROEzS4rmgYWnh1tC2jtqrQNnpsGnSt7te admin@uk-linux
+      - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJIqRRVqWUez90E6RBVE4NZ6eTxRnG676+1Ct/InuAYF ulrich@Schlepptop
+  refresh-installer:
+    update: false
+  apt:
+    preserve_sources_list: true
+  source:
+    id: ubuntu-server
+  shutdown: reboot
+
+  network:
+    version: 2
+    ethernets:
+      eno1np0:
+        dhcp4: false
+      eno2np1:
+        dhcp4: false
+    bonds:
+      bond0:
+        interfaces:
+          - eno1np0
+          - eno2np1
+        addresses:
+          - 10.131.1.24/24
+        routes:
+          - to: default
+            via: 10.131.1.254
+        nameservers:
+          addresses:
+            - 192.168.160.53
+            - 192.168.160.54
+        parameters:
+          mode: active-backup
+          primary: eno1np0
+          mii-monitor-interval: 100  
+    vlans:
+      bond0.1312:
+        id: 1312
+        link: bond0
+        addresses: 
+          - 10.131.2.24/24    
+  storage:
+    layout:
+      name: lvm
+      policy: all
+      match:
+        size: smallest
+        ssh: true
+  
+  user-data:
+    package_update: true
+    packages:
+      - ipmitool
+      - neofetch
+      - open-iscsi
+      - nfs-common
+      - curl
+      - jq
+      - ca-certificates      
+    users:
+      - name: ubuntu
+        passwd: '$6$qSFsqJ0rK1i85cVy$/SDQcU/ufHiWL1lMETcR4WrbNyji2pPl9sowHAB2vqs6Qa.r0jdQeB87D0yMUgfR5aEK6aF5dJ6pOAcNIJmzh1'
+        lock_passwd: false
+        shell: /bin/bash
+        groups: [adm,sudo]
+        ssh_authorized_keys:
+          - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJIqRRVqWUez90E6RBVE4NZ6eTxRnG676+1Ct/InuAYF ulrich@Schlepptop
+          - ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQC8zdJu/B43jajqKe6kGzce7oX4i2iVsom4yKafxziZjKO0LLvYYugv9rwAORCHHwNHbp9ZNdQYe43bRQZj+bxeBqz/yvla6u5oCHHmnS5ZePgyxAjYYfG8GETtY6rl12tgVLQWgaQubCQ2XNlyhkA+z5erSdd+wEStQjKcnzls4o/2v9GTAfjzJT76ZJ17QaghPH2Jh9XuTZQHJfRjT7dzuJA8+oYFbH8BI+y8K84BaO73XTIdPoxYoLKRVhwrAyA8yKenj0sfrRSaOtkwuUFWJdW/ehRboo8PV5R81faTB6R4pwTQcAwnjUbNQD7mjvseLihEJcC7Uz9+od+1I9/zrbmhgHk3ffv9SnhZrVKkQrMxoQIjnfZEmi0U439zeJkyUsXc0Xelr4aYnu46RzeYe2EWshHBN8JS9ug2AfPGeBaiYLqLWcWnJbpixHAF33vYD0Jxxu0vs9W5SNlV9gMq445zk6Mco/utPSMOkZfyXajzBCTKJ+9Zg1I0ZmjFOpM=
+    write_files:
+      - path: /etc/modules-load.d/k8s.conf
+        permissions: "0644"
+        content: |
+          overlay
+          br_netfilter
+      - path: /etc/sysctl.d/99-kubernetes.conf
+        permissions: "0644"
+        content: |
+          net.bridge.bridge-nf-call-iptables = 1
+          net.bridge.bridge-nf-call-ip6tables = 1
+          net.ipv4.ip_forward = 1
+
+    runcmd:
+      - modprobe overlay
+      - modprobe br_netfilter
+      - sysctl --system
+      - systemctl enable --now iscsid
+      - systemctl disable --now firewalld || true
+      - swapoff -a
+      - sed -ri 's@^([^#].*\sswap\s+.*)$@# \1@' /etc/fstab
+
+
+  drivers:
+    nvidia: {license-accepted: true}
+
+  late-commands:
+    - echo "Applied late commands" >> /tmp/log1
+    - OS_INSTALL_COMPLETED_STATUS_PLACEHOLDER
+    - sudo systemctl start ssh
+    - echo "%sudo ALL=(ALL:ALL) NOPASSWD:ALL" > /target/etc/sudoers.d/99-sudo-nopasswd
